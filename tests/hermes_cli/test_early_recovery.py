@@ -21,6 +21,28 @@ from pm import recovery
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
+def test_live_pytest_checkout_stands_down_before_recovery_metadata_access(tmp_path, monkeypatch):
+    """The test runner's checkout may share git admin storage with a live Hermes checkout."""
+    root = tmp_path / "live-checkout"
+    marker = root / "git-admin" / "hermes-update-pull"
+    journal = root / er.ZIP_SWAP_JOURNAL
+    accesses = []
+    real_is_file = Path.is_file
+
+    monkeypatch.setattr(er, "_pytest_owns_live_checkout", lambda candidate: candidate == root)
+    monkeypatch.setattr(er, "interrupted_pull_marker", lambda candidate: accesses.append(candidate) or marker)
+
+    def record_journal_stat(self):
+        if self == journal:
+            accesses.append(self)
+        return real_is_file(self)
+
+    monkeypatch.setattr(Path, "is_file", record_journal_stat)
+
+    assert er.restore_interrupted_pull(root) is False
+    assert accesses == []
+
+
 @pytest.mark.parametrize("prefix", [[], ["-p", "default"], ["--profile=default"]])
 def test_bootstrap_and_pm_cli_work_without_site_packages(tmp_path, prefix):
     env = {**os.environ, "HERMES_HOME": str(tmp_path / "home"), "PYTHONPATH": str(REPO_ROOT)}
